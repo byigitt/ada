@@ -45,6 +45,11 @@ namespace ada {
   }
   index = host_start;
 
+  if (host_end == url_components::omitted || host_end < index) {
+    return false;
+  }
+  index = host_end;
+
   if (port != url_components::omitted) {
     if (port > 0xffff) {
       return false;

@@ -143,3 +143,26 @@ TEST(url_components, urltestdata_encoding) {
   std::cout << "Tests executed = " << counter << std::endl;
   SUCCEED();
 }
+
+TEST(url_components, offset_consistency_checks_host_end) {
+  ada::url_components components;
+  components.protocol_end = 6;
+  components.username_end = 8;
+  components.host_start = 8;
+  components.host_end = 19;
+  components.pathname_start = 19;
+  ASSERT_TRUE(components.check_offset_consistency());
+
+  components.host_end = 7;
+  ASSERT_FALSE(components.check_offset_consistency());
+
+  components.host_end = ada::url_components::omitted;
+  ASSERT_FALSE(components.check_offset_consistency());
+
+  components.host_end = 19;
+  components.port = 8080;
+  components.pathname_start = 23;
+  ASSERT_FALSE(components.check_offset_consistency());
+  components.pathname_start = 24;
+  ASSERT_TRUE(components.check_offset_consistency());
+}
