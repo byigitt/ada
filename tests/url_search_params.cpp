@@ -479,9 +479,24 @@ TEST(url_search_params, sort_truncated_utf8_4byte) {
   SUCCEED();
 }
 
+TEST(url_search_params, decode_invalid_utf8) {
+  const std::pair<std::string_view, std::string_view> cases[] = {
+      {"%FF=x", "%EF%BF%BD=x"},
+      {"%F0%9F%8C=x", "%EF%BF%BD=x"},
+      {"%E0%A0A=x", "%EF%BF%BDA=x"},
+      {"%E0%80%80=x", "%EF%BF%BD%EF%BF%BD%EF%BF%BD=x"},
+      {"%C0%AF=x", "%EF%BF%BD%EF%BF%BD=x"},
+      {"%F0%9F%8C%88=x", "%F0%9F%8C%88=x"},
+  };
+  for (const auto& [input, expected] : cases) {
+    ada::url_search_params search_params(input);
+    ASSERT_EQ(search_params.to_string(), expected) << input;
+  }
+}
+
 TEST(url_search_params, sort_invalid_utf8_leading_byte) {
   // 0xF8-0xFF are invalid UTF-8 leading bytes (no valid sequence starts with
-  // them in UTF-8). They should be treated as raw bytes.
+  // them in UTF-8). The parser replaces them with U+FFFD.
   // Place the invalid-byte key first so it is the lhs in the comparator.
   ada::url_search_params search_params("%F8=a&b=c");
   search_params.sort();
