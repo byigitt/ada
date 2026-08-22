@@ -316,6 +316,10 @@ TEST(ada_c, ada_url_search_params) {
   ada_strings result =
       ada_search_params_get_all(out, key.c_str(), key.length());
   ASSERT_EQ(ada_strings_size(result), 1);
+  ASSERT_EQ(convert_string(ada_strings_get(result, 0)), value2);
+  const ada_string missing = ada_strings_get(result, 1);
+  ASSERT_EQ(missing.data, nullptr);
+  ASSERT_EQ(missing.length, 0);
   ada_free_strings(result);
 
   ada_url_search_params_keys_iter keys = ada_search_params_get_keys(out);
