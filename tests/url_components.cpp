@@ -110,6 +110,12 @@ TEST(url_components, urltestdata_encoding) {
         ASSERT_EQ(href.substr(host_start, url.get_hostname().size()),
                   url.get_hostname());
 
+        // host_end is an exclusive offset, so it must delimit the host on its
+        // own without the caller consulting get_hostname().
+        ASSERT_GE(out.host_end, host_start);
+        ASSERT_EQ(href.substr(host_start, out.host_end - host_start),
+                  url.get_hostname());
+
         if (url.port.has_value()) {
           ASSERT_EQ(out.port, url.port.value());
         } else {
@@ -141,5 +147,62 @@ TEST(url_components, urltestdata_encoding) {
     }
   }
   std::cout << "Tests executed = " << counter << std::endl;
+  SUCCEED();
+}
+
+// ada::url and ada::url_aggregator must report the same offsets for the same
+// input. url::get_components() used to return host_end one byte short, which
+// made the offset pair unusable for slicing and, for an empty host, put
+// host_end before host_start.
+TEST(url_components, host_end_agrees_with_aggregator) {
+  for (std::string_view input :
+       {"https://example.com/foo", "https://example.com:1234/foo",
+        "https://user@example.com/foo", "https://user:pass@example.com/foo",
+        "https://user:pass@example.com:1234/foo", "file:///x",
+        "https://example.com/foo?q=1#f", "ws://a/", "ftp://a.b.c/d"}) {
+    auto url = ada::parse<ada::url>(input);
+    auto aggregator = ada::parse<ada::url_aggregator>(input);
+    ASSERT_TRUE(url) << input;
+    ASSERT_TRUE(aggregator) << input;
+
+    const auto from_url = url->get_components();
+    const auto& from_aggregator = aggregator->get_components();
+    ASSERT_EQ(from_url.host_start, from_aggregator.host_start) << input;
+    ASSERT_EQ(from_url.host_end, from_aggregator.host_end) << input;
+    ASSERT_EQ(from_url.pathname_start, from_aggregator.pathname_start) << input;
+
+    const std::string href(aggregator->get_href());
+    size_t host_start = from_url.host_start;
+    if (url->has_credentials()) {
+      host_start++;
+    }
+    ASSERT_GE(from_url.host_end, host_start) << input;
+    ASSERT_EQ(href.substr(host_start, from_url.host_end - host_start),
+              url->get_hostname())
+        << input;
+  }
+  SUCCEED();
+}
+
+// A host-less URL left username_end at zero while protocol_end moved forward,
+// so the offsets were no longer ascending and the library's own validator
+// rejected them.
+TEST(url_components, host_less_offsets_are_consistent) {
+  for (std::string_view input :
+       {"mailto:", "mailto:someone@example.com", "nx:65535",
+        "data:text/plain,hello", "javascript:void(0)", "foo:/bar"}) {
+    auto url = ada::parse<ada::url>(input);
+    auto aggregator = ada::parse<ada::url_aggregator>(input);
+    ASSERT_TRUE(url) << input;
+    ASSERT_TRUE(aggregator) << input;
+
+    const auto from_url = url->get_components();
+    const auto& from_aggregator = aggregator->get_components();
+    ASSERT_TRUE(from_url.check_offset_consistency()) << input;
+    ASSERT_EQ(from_url.username_end, from_aggregator.username_end) << input;
+    ASSERT_EQ(from_url.host_start, from_aggregator.host_start) << input;
+    ASSERT_EQ(from_url.host_end, from_aggregator.host_end) << input;
+    ASSERT_EQ(from_url.pathname_start, from_aggregator.pathname_start) << input;
+  }
   SUCCEED();
 }
