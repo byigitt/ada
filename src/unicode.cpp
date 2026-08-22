@@ -524,6 +524,76 @@ constexpr static std::array<uint8_t, 256> unhex_table = []() consteval {
   return t;
 }();
 
+namespace {
+
+size_t valid_utf8_sequence(const uint8_t* data, size_t size,
+                           size_t& invalid_size) noexcept {
+  invalid_size = 1;
+  const uint8_t lead = data[0];
+  if (lead <= 0x7F) {
+    return 1;
+  }
+
+  size_t length = 0;
+  uint8_t second_min = 0x80;
+  uint8_t second_max = 0xBF;
+  if (lead >= 0xC2 && lead <= 0xDF) {
+    length = 2;
+  } else if (lead >= 0xE0 && lead <= 0xEF) {
+    length = 3;
+    second_min = lead == 0xE0 ? 0xA0 : 0x80;
+    second_max = lead == 0xED ? 0x9F : 0xBF;
+  } else if (lead >= 0xF0 && lead <= 0xF4) {
+    length = 4;
+    second_min = lead == 0xF0 ? 0x90 : 0x80;
+    second_max = lead == 0xF4 ? 0x8F : 0xBF;
+  }
+  if (length == 0 || size < 2 || data[1] < second_min || data[1] > second_max) {
+    return 0;
+  }
+
+  invalid_size = 2;
+  while (invalid_size < length && invalid_size < size &&
+         data[invalid_size] >= 0x80 && data[invalid_size] <= 0xBF) {
+    ++invalid_size;
+  }
+  return invalid_size == length ? length : 0;
+}
+
+std::string to_well_formed_utf8(std::string input) {
+  const auto* bytes = reinterpret_cast<const uint8_t*>(input.data());
+  size_t i = 0;
+  size_t invalid_size = 0;
+  while (i < input.size()) {
+    const size_t length =
+        valid_utf8_sequence(bytes + i, input.size() - i, invalid_size);
+    if (length == 0) {
+      break;
+    }
+    i += length;
+  }
+  if (i == input.size()) {
+    return input;
+  }
+
+  std::string result(input.data(), i);
+  result.reserve(input.size() + 2);
+  while (i < input.size()) {
+    const size_t length =
+        valid_utf8_sequence(bytes + i, input.size() - i, invalid_size);
+    if (length == 0) {
+      result.append("\xEF\xBF\xBD", 3);
+      i += invalid_size;
+    } else {
+      result.append(input.data() + i, length);
+      i += length;
+    }
+  }
+  return result;
+}
+
+}  // namespace
+
 std::string form_urlencoded_decode(const std::string_view input) {
   const size_t len = input.size();
   if (len == 0) [[unlikely]] {
@@ -587,7 +657,7 @@ std::string form_urlencoded_decode(const std::string_view input) {
   }
 
   out.resize(static_cast<size_t>(d - d0));
-  return out;
+  return to_well_formed_utf8(std::move(out));
 }
 
 void percent_encode_suffix(const char* p, const char* end,
